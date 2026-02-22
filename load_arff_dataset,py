@@ -1,0 +1,99 @@
+import pandas as pd
+from scipy.io import arff
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score
+import matplotlib.pyplot as plt
+import re
+
+# Load ARFF file
+data = arff.loadarff("Training Dataset.arff")
+
+df = pd.DataFrame(data[0])
+# Convert byte strings to normal strings
+df = df.map(lambda x: x.decode("utf-8") if isinstance(x, bytes) else x)
+
+# Convert labels
+df["Result"] = df["Result"].astype(int)
+
+X = df.drop("Result", axis=1)
+y = df["Result"]
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
+
+model = RandomForestClassifier()
+model.fit(X_train, y_train)
+
+predictions = model.predict(X_test)
+
+print("Accuracy:", accuracy_score(y_test, predictions))
+
+# Feature importance
+importance = model.feature_importances_
+features = X.columns
+
+for f, imp in zip(features, importance):
+    print(f, ":", round(imp, 3))
+
+# URL checker
+def extract_features(url):
+    from urllib.parse import urlparse
+    parsed = urlparse(url)
+    domain = parsed.netloc
+    path = parsed.path
+    
+    features_dict = {}
+    features_dict['having_IP_Address'] = 1 if re.search(r'\d+\.\d+\.\d+\.\d+', url) else -1
+    features_dict['URL_Length'] = 1 if len(url) < 54 else -1 if len(url) >= 75 else 0
+    features_dict['Shortining_Service'] = 1 if re.search(r'bit\.ly|goo\.gl|tinyurl|ow\.ly', url) else -1
+    features_dict['having_At_Symbol'] = 1 if '@' in url else -1
+    features_dict['double_slash_redirecting'] = 1 if url.count('//') > 1 else -1
+    features_dict['Prefix_Suffix'] = 1 if '-' in domain else -1
+    features_dict['having_Sub_Domain'] = 1 if domain.count('.') > 2 else -1 if domain.count('.') == 2 else 0
+    features_dict['SSLfinal_State'] = -1 if url.startswith('https') else 1
+    features_dict['Domain_registeration_length'] = -1
+    features_dict['Favicon'] = -1
+    features_dict['port'] = -1 if ':' not in domain else 1
+    features_dict['HTTPS_token'] = 1 if 'https' in domain else -1
+    features_dict['Request_URL'] = -1
+    features_dict['URL_of_Anchor'] = -1
+    features_dict['Links_in_tags'] = -1
+    features_dict['SFH'] = -1
+    features_dict['Submitting_to_email'] = -1
+    features_dict['Abnormal_URL'] = 1 if re.search(r'login|verify|secure|account|update|confirm', url.lower()) else -1
+    features_dict['Redirect'] = -1
+    features_dict['on_mouseover'] = -1
+    features_dict['RightClick'] = -1
+    features_dict['popUpWidnow'] = -1
+    features_dict['Iframe'] = -1
+    features_dict['age_of_domain'] = -1
+    features_dict['DNSRecord'] = -1
+    features_dict['web_traffic'] = -1
+    features_dict['Page_Rank'] = -1
+    features_dict['Google_Index'] = -1
+    features_dict['Links_pointing_to_page'] = -1
+    features_dict['Statistical_report'] = -1
+    
+    return pd.DataFrame([features_dict], columns=X.columns)
+
+url = input("Enter URL: ")
+url_features = extract_features(url)
+prediction = model.predict(url_features)
+
+# Rule-based override for obvious phishing
+suspicious_count = (url_features == 1).sum(axis=1).values[0]
+if suspicious_count >= 3:
+    print("⚠️ PHISHING")
+else:
+    print("⚠️ PHISHING" if prediction[0] == 1 else "✅ LEGITIMATE")
+
+plt.figure(figsize=(10, 8))
+top_n = 10
+top_indices = importance.argsort()[-top_n:][::-1]
+plt.barh(features[top_indices], importance[top_indices])
+plt.title("Top 10 Feature Importance — Cyber Shield")
+plt.xlabel("Importance")
+plt.tight_layout()
+plt.show()
